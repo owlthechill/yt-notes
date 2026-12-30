@@ -6,7 +6,58 @@ It is one Python script. It works with Ollama, LM Studio, llama.cpp and other se
 
 Modelled on [NoteWise](https://github.com/whoisjayd/notewise) by Jaydeep Solanki. See [Credits](#credits).
 
-## Set up
+## Install the binary
+
+The binary needs no Python or uv. You still need a model server.
+
+1. From the [releases page](https://github.com/owlthechill/yt-notes/releases), download `SHA256SUMS` and the archive for your computer:
+
+   | Computer | Archive |
+   | --- | --- |
+   | Linux, Intel or AMD | `yt-notes-linux-x64.tar.gz` |
+   | Linux, Arm | `yt-notes-linux-arm64.tar.gz` |
+   | Mac with Apple silicon | `yt-notes-macos-arm64.tar.gz` |
+   | Mac with Intel | `yt-notes-macos-x64.tar.gz` |
+   | Windows, Intel or AMD | `yt-notes-windows-x64.zip` |
+   | Windows, Arm | `yt-notes-windows-arm64.zip` |
+
+2. Check the download, then unpack it.
+
+   Linux:
+
+   ```bash
+   sha256sum --check --ignore-missing SHA256SUMS
+   tar xzf yt-notes-linux-x64.tar.gz
+   cd yt-notes-linux-x64
+   ./yt-notes --models
+   ```
+
+   macOS (the `xattr` line removes the quarantine mark, because the binary is not signed):
+
+   ```bash
+   shasum -a 256 --check --ignore-missing SHA256SUMS
+   tar xzf yt-notes-macos-arm64.tar.gz
+   cd yt-notes-macos-arm64
+   xattr -c yt-notes
+   ./yt-notes --models
+   ```
+
+   Windows, in PowerShell. Compare the hash with the line in `SHA256SUMS` (letter case does not matter):
+
+   ```powershell
+   Get-FileHash yt-notes-windows-x64.zip
+   Expand-Archive yt-notes-windows-x64.zip .
+   cd yt-notes-windows-x64
+   .\yt-notes.exe --models
+   ```
+
+   If SmartScreen stops it, choose **More info**, then **Run anyway**.
+
+In the examples below, use `yt-notes` in place of `yt_notes.py`.
+
+## Run the script instead
+
+### Linux and macOS
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
 2. Start your model server. For Ollama that is usually already running. In LM Studio, start the local server and load the model with at least 16,000 tokens of context.
@@ -17,6 +68,23 @@ Modelled on [NoteWise](https://github.com/whoisjayd/notewise) by Jaydeep Solanki
    ```
 
 If `./yt_notes.py` does not start, use `uv run --locked --script yt_notes.py` in its place.
+
+### Windows
+
+In PowerShell:
+
+```powershell
+winget install --id=astral-sh.uv -e
+```
+
+Open a new terminal. [Download the repository](https://github.com/owlthechill/yt-notes/archive/refs/heads/main.zip), unzip it, and run this inside the folder:
+
+```powershell
+uv run --locked --script yt_notes.py --models
+uv run --locked --script yt_notes.py "VIDEO_URL" --model MODEL_NAME
+```
+
+With `--claude`, use the native Claude Code (`claude.exe`). The npm batch file is refused.
 
 ## Use
 
@@ -66,7 +134,7 @@ All three sites sell or promote transcript services, so they gain from making li
 - **Learn from blocks.** After a block it pauses for 1 hour, then 2, 4 and so on up to 24, until YouTube answers again. The hourly limit drops to half of what led to the block and grows back by 2 a day.
 - **Ask less.** A video normally takes about 3 requests. Captions are saved, so continuing, `--quiz` and `--redo` ask YouTube nothing. Machine-translated captions, which YouTube limits most, are never requested.
 
-`--usage` shows the history, including the busiest hour that worked. The history is kept in `~/.local/state/yt-notes/youtube.json` for 30 days. It holds times, request counts and results, but no video names or links. If you were blocked on another network, such as a VPN, delete that file.
+`--usage` shows the history, including the busiest hour that worked. The history is kept in `~/.local/state/yt-notes/youtube.json` (Windows: `%USERPROFILE%\.local\state\yt-notes\youtube.json`) for 30 days. It holds times, request counts and results, but no video names or links. If you were blocked on another network, such as a VPN, delete that file.
 
 Only this script is counted. Watching YouTube and other download tools on the same connection are not.
 
@@ -78,7 +146,7 @@ Captions are written by strangers and can contain text aimed at a language model
 - **Its output is made harmless.** Links, images and HTML are broken before anything is saved. The only links in the notes are timestamps that the script builds itself.
 - **Text stays local.** Model servers must be on this computer or a private network address. Ollama models that run on Ollama's servers are refused. Proxies and redirects are ignored.
 - **Little is trusted around it.** Dependencies are locked to exact versions and hashes. YouTube's JavaScript is not run, and yt-dlp plugins are not loaded. Nothing is installed into other programs.
-- **Files stay in one place.** Notes go into the output folder, readable only by you, and symbolic links there are not written through. The only other file is the usage history described above.
+- **Files stay in one place.** Notes go into the output folder, readable only by you on Linux and macOS (on Windows they take the folder's permissions), and links there are not written through. The only other file is the usage history described above.
 
 What it cannot do:
 
@@ -104,6 +172,12 @@ uv run --script tests/test_yt_notes.py
 ```
 
 Releases younger than 7 days are ignored, because hijacked packages are usually caught within days.
+
+The binaries contain these versions, so publish a new release after an update: push a `v*` tag, and then publish the draft that GitHub Actions creates. To update PyInstaller, change its version in this command:
+
+```bash
+echo "pyinstaller==6.22.3" | uv pip compile - --universal --generate-hashes --python-version 3.11 --exclude-newer "7 days" -o build-requirements.txt
+```
 
 ## Credits
 

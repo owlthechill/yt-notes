@@ -171,7 +171,7 @@ class Base(unittest.TestCase):
         return code, output.getvalue()
 
     def read(self, name, video_id=VIDEO):
-        return (app.video_folder(self.out, video_id) / name).read_text()
+        return (app.video_folder(self.out, video_id) / name).read_text(encoding="utf-8")
 
 
 class Notes(Base):
@@ -375,12 +375,18 @@ class Safety(Base):
     def test_links_are_not_followed(self):
         elsewhere = self.out.parent / "elsewhere"
         elsewhere.mkdir()
-        self.out.symlink_to(elsewhere)
+        if sys.platform == "win32":
+            import _winapi  # a junction needs no special rights, unlike a symlink
+
+            _winapi.CreateJunction(str(elsewhere), str(self.out))
+        else:
+            self.out.symlink_to(elsewhere)
         code, output = self.run_app(VIDEO, "--transcript-only")
         self.assertEqual(code, 2)
         self.assertIn("through a link", output)
         self.assertEqual(list(elsewhere.iterdir()), [])
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has no file modes")
     def test_files_are_private(self):
         self.run_app(VIDEO, "--transcript-only")
         folder = app.video_folder(self.out, VIDEO)
@@ -408,6 +414,7 @@ class Safety(Base):
 
 
 class Claude(Base):
+    @unittest.skipIf(sys.platform == "win32", "the stand-in is a script with a shebang")
     def test_claude_gets_no_tools_and_no_key(self):
         log = self.out.parent / "log.json"
         fake = self.out.parent / "claude"
@@ -430,6 +437,42 @@ class Claude(Base):
             self.assertIn(flag, argv)
         self.assertNotIn("ANTHROPIC_API_KEY", names)
         self.assertEqual(files, [])
+
+    def claude_env(self, frozen, **env):
+        """What claude would be started with."""
+        done = mock.Mock(stdout='{"is_error": false, "result": "ok"}', returncode=0)
+        with (
+            mock.patch.object(app.shutil, "which", return_value="claude.exe"),
+            mock.patch.object(app.subprocess, "run", return_value=done) as run,
+            mock.patch.object(sys, "frozen", frozen, create=True),
+            mock.patch.dict(os.environ, env, clear=True),
+        ):
+            app.ClaudeCode(mock.Mock(timeout=5, model=None)).ask("system", "user")
+        return run.call_args.kwargs["env"]
+
+    def test_binary_gives_claude_the_original_library_path(self):
+        env = self.claude_env(True, LD_LIBRARY_PATH="/bundle", LD_LIBRARY_PATH_ORIG="/mine")
+        self.assertEqual(env["LD_LIBRARY_PATH"], "/mine")
+        self.assertNotIn("LD_LIBRARY_PATH", self.claude_env(True, LD_LIBRARY_PATH="/bundle"))
+        env = self.claude_env(False, LD_LIBRARY_PATH="/mine")
+        self.assertEqual(env["LD_LIBRARY_PATH"], "/mine")
+
+    def test_batch_file_claude_is_refused_on_windows(self):
+        with (
+            mock.patch.object(app.shutil, "which", return_value="C:\\npm\\claude.CMD"),
+            mock.patch.object(sys, "platform", "win32"),
+            self.assertRaises(app.Stop),
+        ):
+            app.ClaudeCode(mock.Mock(timeout=5, model=None))
+
+
+class Console(unittest.TestCase):
+    def test_titles_the_console_cannot_encode_are_replaced(self):
+        raw = io.BytesIO()
+        with contextlib.redirect_stdout(io.TextIOWrapper(raw, encoding="cp1252")):
+            app.say("  caf\u00e9 \u6f22")
+            sys.stdout.flush()
+            self.assertEqual(raw.getvalue().decode("cp1252").rstrip(), "  caf\u00e9 ?")
 
 
 class YouTube(unittest.TestCase):
@@ -668,7 +711,8 @@ class RateLimits(Base):
         self.assertIn("Busiest hour that worked: 4 videos", output)
         path = app.Meter(20).path
         self.assertNotIn(self.ids(1)[0], path.read_text())
-        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        if sys.platform != "win32":
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
 
     def test_damaged_history_is_replaced(self):
         self.pull(self.ids(1))

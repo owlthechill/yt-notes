@@ -1,0 +1,86 @@
+# A v* tag tests, builds and drafts a release. A manual run only tests and builds.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: &targets
+          - { target: linux-x64, os: ubuntu-22.04, python: cpython-3.12-linux-x86_64-gnu }
+          - { target: linux-arm64, os: ubuntu-22.04-arm, python: cpython-3.12-linux-aarch64-gnu }
+          - { target: macos-arm64, os: macos-26, python: cpython-3.12-macos-aarch64-none }
+          - { target: macos-x64, os: macos-26-intel, python: cpython-3.12-macos-x86_64-none }
+          - { target: windows-x64, os: windows-2022, python: cpython-3.12-windows-x86_64-none }
+          - { target: windows-arm64, os: windows-11-arm, python: cpython-3.12-windows-aarch64-none }
+    runs-on: ${{ matrix.os }}
+    env: &python
+      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON_PREFERENCE: only-managed
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.22"
+          enable-cache: false
+      - run: uv run --script tests/test_yt_notes.py
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *targets
+    runs-on: ${{ matrix.os }}
+    env: *python
+    steps:
+      - *checkout
+      - *uv
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          uv export --locked --script yt_notes.py -o runtime.txt
+          uv venv .venv
+          uv pip install --python .venv --require-hashes -r runtime.txt -r build-requirements.txt
+      - name: Build, pack and check
+        shell: bash
+        run: |
+          python=.venv/bin/python
+          if [ "$RUNNER_OS" = Windows ]; then python=.venv/Scripts/python.exe; fi
+          "$python" .github/build.py "${{ matrix.target }}" runtime.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum yt-notes-* > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes

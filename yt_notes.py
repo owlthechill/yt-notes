@@ -40,6 +40,7 @@ import os
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -113,7 +114,10 @@ def clean(text):
 
 def say(text):
     indent = len(text) - len(text.lstrip(" "))
-    print(" " * indent + clean(text), flush=True)
+    line = " " * indent + clean(text)
+    # A redirected Windows console cannot encode every video title.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(line.encode(encoding, "replace").decode(encoding), flush=True)
 
 
 def clock(seconds):
@@ -749,6 +753,11 @@ class ClaudeCode:
         self.program = shutil.which("claude")
         if not self.program:
             raise Stop("The claude command was not found.")
+        # Windows runs batch files through cmd.exe, which reads the arguments again.
+        if sys.platform == "win32" and not self.program.lower().endswith(".exe"):
+            raise Stop(
+                f"{self.program} is a batch file. Install the native Claude Code (claude.exe)."
+            )
         self.timeout = args.timeout
         self.chosen = args.model
         self.model = f"Claude ({args.model})" if args.model else "Claude"
@@ -771,6 +780,12 @@ class ClaudeCode:
         # With a key in the environment, claude -p bills the key, not the plan.
         dropped = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE")
         env = {k: v for k, v in os.environ.items() if k not in dropped}
+        if getattr(sys, "frozen", False):
+            # The binary points this at its own libraries, which can break claude.
+            original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+            env.pop("LD_LIBRARY_PATH", None)
+            if original is not None:
+                env["LD_LIBRARY_PATH"] = original
         with tempfile.TemporaryDirectory() as empty:
             try:
                 done = subprocess.run(
@@ -1030,10 +1045,21 @@ def video_folder(out, video_id):
     return None
 
 
+def is_link(path):
+    """A symbolic link, or a Windows junction (is_symlink does not see those)."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    # 0xA0000003 is IO_REPARSE_TAG_MOUNT_POINT. Other reparse points, such as
+    # OneDrive folders, do not lead elsewhere.
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == 0xA0000003
+
+
 def save(path, text, own_folder=True):
     """Replace a file in one step. Never writes through a link in the output folder."""
     for place in (path.parent.parent, path.parent, path) if own_folder else ():
-        if place.is_symlink():
+        if is_link(place):
             raise Stop(f"Refusing to write through a link: {place}")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
