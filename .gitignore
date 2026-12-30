@@ -1,0 +1,4 @@
+# Notes and transcripts are personal and belong to their creators.
+/notes/
+__pycache__/
+.venv/

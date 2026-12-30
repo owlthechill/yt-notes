@@ -1,0 +1,19 @@
+yt-notes
+Copyright 2026 the yt-notes authors
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This project is modelled on NoteWise:
+
+    NoteWise
+    Copyright 2026 whoisjayd (Jaydeep Solanki)
+    https://github.com/whoisjayd/notewise
+    Licensed under the Apache License, Version 2.0
+
+yt-notes was written after reading the source of NoteWise 2.1.0. It follows
+NoteWise's approach: captions from yt-dlp and youtube-transcript-api, transcripts
+split into parts along the chapters, notes saved part by part, no final document
+until every part is covered, timestamp links, and quizzes exported to Anki.
+
+The code and the prompts were written anew, and no NoteWise files are included.
+yt-notes is not affiliated with or endorsed by NoteWise or its author. Please report
+problems with yt-notes here, not to the NoteWise project.
